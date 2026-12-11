@@ -20,7 +20,7 @@ if (
     )
 
 client_dir = Path(__file__).resolve().parent / "src" / "gjq_client" / "client"
-protected_modules = ("backend_url_config", "client_parameters", "runtime")
+protected_modules = ("backend_url_config",)
 source_suffixes = {".py", ".pyc", ".pyo", ".c", ".cpp", ".pyx", ".pdb"}
 for module in protected_modules:
     if not (client_dir / f"{module}.pyd").is_file():

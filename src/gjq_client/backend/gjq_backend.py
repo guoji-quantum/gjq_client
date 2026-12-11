@@ -45,9 +45,6 @@ class MeasLevel(IntEnum):
 
 logger = logging.getLogger(__name__)
 
-QOBJRUNNERPROGRAMID = "circuit-runner"
-QASM3RUNNERPROGRAMID = "qasm3-runner"
-
 
 class GJQBackend(Backend):
     """与量子真机后端交互的后端类.
@@ -107,8 +104,6 @@ class GJQBackend(Backend):
             {"family": "Canary", "revision": "1.0", segment: "A"}
     """
 
-    id_warning_issued = False
-
     def __init__(
         self,
         configuration: QasmBackendConfiguration,
@@ -130,7 +125,7 @@ class GJQBackend(Backend):
             online_date=configuration.online_date,
             backend_version=configuration.backend_version,
         )
-        print(f"Loading backend (加载后端): {self.name}")
+        logger.info("Loading backend (加载后端): %s", self.name)
         self._calibration_id = calibration_id
         self._instance = instance
         self._service = service
@@ -435,42 +430,3 @@ class GJQBackend(Backend):
         if not self.options.use_fractional_gates:
             return "ibm_dynamic_circuits"
         return "ibm_dynamic_and_fractional"
-
-
-class IBMRetiredBackend(Backend):
-    """与已下线 IBM Quantum 设备交互的后端类。"""
-
-    def __init__(
-        self,
-        configuration: QasmBackendConfiguration,
-        service: "gjq_runtime_service.GJQRuntimeService",
-        api_client: RuntimeClient | None = None,
-    ) -> None:
-        """IBMRetiredBackend 构造函数。
-
-        参数：
-            configuration：后端配置。
-            service：QiskitRuntimeService 实例。
-            api_client：用于与服务器通信的 IBM Quantum 客户端。
-        """
-        super().__init__(configuration, service, api_client)
-        self._status = BackendStatus(
-            backend_name=self.name,
-            backend_version=self.configuration().backend_version,
-            operational=False,
-            pending_jobs=0,
-            status_msg="This backend is no longer available.",
-        )
-
-    @classmethod
-    def _default_options(cls) -> Options:
-        """默认运行时选项。"""
-        return Options(shots=4000)
-
-    def properties(self, refresh: bool = False, datetime: python_datetime | None = None) -> None:
-        """返回后端属性。"""
-        return None
-
-    def status(self) -> BackendStatus:
-        """返回后端状态。"""
-        return self._status

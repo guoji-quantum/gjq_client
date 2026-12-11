@@ -13,7 +13,7 @@ from .submit_payload import (
     ensure_run_fits_backend,
 )
 from ..utils.utils import circuit_to_json_layers
-from ..utils.exceptions import GJQValidationError as ValueError, JobFailedError
+from ..utils.exceptions import GJQValidationError, JobFailedError
 
 
 class Sampler():
@@ -28,10 +28,10 @@ class Sampler():
     ):
         if mode is not None:
             if not isinstance(mode, Session):
-                raise ValueError("mode must be a Session")
+                raise GJQValidationError("mode must be a Session")
             backend = mode.backend
         if backend is None:
-            raise ValueError("backend is required")
+            raise GJQValidationError("backend is required")
 
         self._backend = backend
         self._options = options
@@ -48,30 +48,39 @@ class Sampler():
             amplitude_index if amplitude_index is not None else self._amplitude_index
         )
         if not isinstance(circuit, QuantumCircuit):
-            raise ValueError("circuit must be a QuantumCircuit")
+            raise GJQValidationError("circuit must be a QuantumCircuit")
         ensure_run_fits_backend(circuit, shots, self._backend)
         if self._backend.name == "MPS" and shots == 0:
-            raise ValueError("MPS Sampler requires positive integer shots")
+            raise GJQValidationError("MPS Sampler requires positive integer shots")
         ensure_circuit_has_measure(circuit)
-        instructions = circuit_to_json_layers(
-            circuit,
-            supported_operations=getattr(self._backend, "operation_names", ()),
-        )
-        if self._backend.name == "MPS":
-            # Idle qubits remain part of the user's declared circuit.
-            instructions["quantum-num"] = circuit.num_qubits
+        is_local = self._backend.name == "FAS-LOCAL"
+        if is_local:
+            instructions = {"quantum-num": circuit.num_qubits, "steps": []}
+            qasm_str = ""
+        else:
+            instructions = circuit_to_json_layers(
+                circuit,
+                supported_operations=getattr(self._backend, "operation_names", ()),
+            )
+            if self._backend.name == "MPS":
+                # Idle qubits remain part of the user's declared circuit.
+                instructions["quantum-num"] = circuit.num_qubits
+            qasm_str = dumps(circuit)
         tasks = build_submit_payload(
             backend_name=self._backend.name,
             shots=shots,
             instructions=instructions,
             circuit_type="sampler",
-            qasm2=dumps(circuit),
+            qasm2=qasm_str,
             options=self._options,
             session_id=self._session_id,
             amplitude_index=run_amplitude_index,
         )
 
-        response = self._backend._api_client.submit_task(tasks)
+        if is_local:
+            response = self._backend._api_client.submit_task(tasks, circuit=circuit)
+        else:
+            response = self._backend._api_client.submit_task(tasks)
         job_id = response.get("instanceId")
         if job_id is None:
             raise JobFailedError("Task submission failed (提交任务失败)")

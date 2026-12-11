@@ -8,7 +8,7 @@ import dateutil.parser
 
 from qiskit.utils.units import apply_prefix
 
-from qiskit_ibm_runtime.models.exceptions import BackendPropertyError
+from ..utils.exceptions import BackendPropertyError
 
 PropertyT = tuple[Any, datetime.datetime]
 NduvT = TypeVar("NduvT", bound="Nduv")

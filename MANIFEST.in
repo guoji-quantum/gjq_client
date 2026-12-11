@@ -7,16 +7,12 @@ recursive-include src *.py
 
 # Exclude protected source and generated build files.
 exclude src/gjq_client/client/backend_url_config.py
-exclude src/gjq_client/client/client_parameters.py
-exclude src/gjq_client/client/runtime.py
 global-exclude __pycache__
 global-exclude *.pyc *.pyo *.c *.cpp *.pyx *.pdb
 global-exclude *.pyd *.so *.dll *.dylib
 
-# Only the supported, released extension modules are included.
+# Only the supported, released extension module is included.
 include src/gjq_client/client/backend_url_config.pyd
-include src/gjq_client/client/client_parameters.pyd
-include src/gjq_client/client/runtime.pyd
 
 prune docs
 prune tests

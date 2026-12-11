@@ -22,7 +22,7 @@ from .submit_payload import (
     validate_z_basis_observables,
 )
 from ..utils.utils import circuit_to_json_layers
-from ..utils.exceptions import GJQValidationError as ValueError, JobFailedError
+from ..utils.exceptions import GJQValidationError, JobFailedError
 
 
 def _as_z_basis_observable(observable: SparsePauliOp) -> SparsePauliOp:
@@ -86,10 +86,10 @@ class Estimator():
     ):
         if mode is not None:
             if not isinstance(mode, Session):
-                raise ValueError("mode must be a Session")
+                raise GJQValidationError("mode must be a Session")
             backend = mode.backend
         if backend is None:
-            raise ValueError("backend is required")
+            raise GJQValidationError("backend is required")
 
         self._backend = backend
         self._options = options
@@ -109,12 +109,12 @@ class Estimator():
             amplitude_index if amplitude_index is not None else self._amplitude_index
         )
         if not isinstance(circuit, QuantumCircuit):
-            raise ValueError("circuit must be a QuantumCircuit")
+            raise GJQValidationError("circuit must be a QuantumCircuit")
         ensure_run_fits_backend(circuit, shots, self._backend)
         if observable is None:
-            raise ValueError("observable is required for Estimator")
+            raise GJQValidationError("observable is required for Estimator")
         if self._backend.name == "FAS-LOCAL" and isinstance(observable, list):
-            raise ValueError(
+            raise GJQValidationError(
                 "FAS-LOCAL Estimator does not support named observable lists; "
                 "use a SparsePauliOp, Pauli, or Pauli string"
             )
@@ -123,16 +123,16 @@ class Estimator():
             try:
                 observable = SparsePauliOp(observable)
             except Exception as exc:
-                raise ValueError(
+                raise GJQValidationError(
                     "observable must be a SparsePauliOp, Pauli, Pauli string, or named list"
                 ) from exc
         if isinstance(observable, SparsePauliOp) and observable.num_qubits > circuit.num_qubits:
-            raise ValueError("observable width must not exceed circuit width")
+            raise GJQValidationError("observable width must not exceed circuit width")
         if isinstance(observable, SparsePauliOp) and not _basis_rotated and not physical_observable:
             observable = _apply_transpiled_layout(circuit, observable)
         if _basis_rotated:
             if self._backend.name == "MPS" or not isinstance(observable, SparsePauliOp):
-                raise ValueError("basis-rotated execution requires a non-MPS Pauli observable")
+                raise GJQValidationError("basis-rotated execution requires a non-MPS Pauli observable")
             # The private PennyLane path has already diagonalized X/Y measurements.
             # Submit and evaluate the equivalent Z-support operator so direct SDK
             # calls cannot use this path to reinterpret unrotated Z-basis counts.
@@ -156,18 +156,23 @@ class Estimator():
                 validate_z_basis_observables(observables)
             if self._backend.name not in GUOJI_ESTIMATOR_BACKENDS:
                 ensure_observables_are_measured(circuit, observables)
-        if self._backend.name == "FAS-LOCAL":
+        is_local = self._backend.name == "FAS-LOCAL"
+        if is_local:
             # counts 已按量子位序输出，与云端 FAS 一致；提交前只校验测量一一对应。
             from ..local.client import measurement_clbit_to_qubit
 
             measurement_clbit_to_qubit(circuit)
-        instructions = circuit_to_json_layers(
-            circuit,
-            supported_operations=getattr(self._backend, "operation_names", ()),
-        )
-        if self._backend.name == "MPS":
-            # Idle qubits remain part of the user's declared circuit.
-            instructions["quantum-num"] = circuit.num_qubits
+            instructions = {"quantum-num": circuit.num_qubits, "steps": []}
+            qasm_str = ""
+        else:
+            instructions = circuit_to_json_layers(
+                circuit,
+                supported_operations=getattr(self._backend, "operation_names", ()),
+            )
+            if self._backend.name == "MPS":
+                # Idle qubits remain part of the user's declared circuit.
+                instructions["quantum-num"] = circuit.num_qubits
+            qasm_str = dumps(circuit)
         observable_qubits = {
             q
             for obs in observables
@@ -183,14 +188,17 @@ class Estimator():
             shots=shots,
             instructions=instructions,
             circuit_type="estimator",
-            qasm2=dumps(circuit),
+            qasm2=qasm_str,
             options=self._options,
             session_id=self._session_id,
             amplitude_index=run_amplitude_index,
             observables=observables,
         )
 
-        response = self._backend._api_client.submit_task(tasks)
+        if is_local:
+            response = self._backend._api_client.submit_task(tasks, circuit=circuit)
+        else:
+            response = self._backend._api_client.submit_task(tasks)
         job_id = response.get("instanceId")
         if job_id is None:
             raise JobFailedError("Task submission failed (提交任务失败)")

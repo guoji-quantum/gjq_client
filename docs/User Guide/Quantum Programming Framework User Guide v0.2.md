@@ -1,12 +1,12 @@
 ---
 title: Quantum Programming Framework User Guide
-date: 2026-11-09
+date: 2026-12-11
 ---
 
 ## 1. Introduction
 
 `gjq-client` is the Python client for the Guoji Quantum Cloud Platform. It provides efficient and convenient tools for building and transpiling quantum circuits, submitting jobs, and retrieving results. Whether you are new to quantum computing or engaged in scientific research and engineering, `gjq-client` enables quick access to cloud quantum resources for designing, validating, and experimenting with quantum algorithms.
-In addition to Qiskit workflows, `gjq-client 0.2.2` provides exclusive-resource execution through Sessions, thousand-qubit MPS simulation, optional PennyLane integration, and post-quantum cryptography (PQC) communication through the PQC Gateway. This guide covers installation and authentication, backend selection, circuit transpilation, Sampler and Estimator, MPS, the local simulator FAS-LOCAL, Sessions, PennyLane, the PQC encrypted channel, and job queries.
+In addition to Qiskit workflows, `gjq-client 0.2.3` provides exclusive-resource execution through Sessions, thousand-qubit MPS simulation, optional PennyLane integration, and post-quantum cryptography (PQC) communication through the PQC Gateway. This guide covers installation and authentication, backend selection, circuit transpilation, Sampler and Estimator, MPS, the local simulator FAS-LOCAL, Sessions, PennyLane, the PQC encrypted channel, and job queries.
 The platform and `gjq-client` provide access to the following computing resources. Cloud backend availability, queue lengths, and supported job modes may change; refer to the real-time output of `service.list_backends()` for cloud resources. The local `FAS-LOCAL` backend is not included in that query:
 
 - Full-amplitude simulators: Jiuxiao `FAS-CPU` (20) and Qilv `FAS-GPU` (32)
@@ -23,7 +23,7 @@ The platform and `gjq-client` provide access to the following computing resource
 
 ### 2.1 Installation
 
-`gjq-client 0.2.2` requires Python 3.12 or later and uses Qiskit 2.3. We recommend creating an isolated virtual environment to avoid conflicts between project dependencies and other packages installed in the system Python environment:
+`gjq-client 0.2.3` requires Python 3.12 or later and uses Qiskit 2.3. We recommend creating an isolated virtual environment to avoid conflicts between project dependencies and other packages installed in the system Python environment:
 
 ```powershell
 python -m venv .venv
@@ -32,9 +32,10 @@ python -m pip install --upgrade pip
 python -m pip install gjq-client
 ```
 
-The base installation automatically installs `requests`, Qiskit, `qiskit-ibm-runtime`, and the `cryptography` package required for PQC communication. To use PennyLane, install the optional dependency:
+The base installation automatically installs `requests`, Qiskit, `python-dateutil`, and the `cryptography` package required for PQC communication. Install optional extras as needed for `qiskit-aer` acceleration on `FAS-LOCAL` or PennyLane integration:
 
 ```powershell
+python -m pip install "gjq-client[aer]"
 python -m pip install "gjq-client[pennylane]"
 ```
 
@@ -403,10 +404,11 @@ assert again["counts"] == result["counts"]
 
 Notes:
 
-- Every run records the sampling seed it used in the result's `seed` field; one is generated automatically unless you pass `options={"seed": ...}`. Seeds must be integers from `0` to `2**64-1`; booleans are not accepted. Reproducing a result also requires the same circuit (fix `seed_transpiler` when transpiling), shots, and Qiskit/NumPy versions.
+- `LocalSimulator(engine=...)` defaults to `"auto"`: it uses `qiskit-aer` when the optional `gjq-client[aer]` extra is installed and falls back to Qiskit's `StatevectorSampler` otherwise. Pass `engine="aer"` to require Aer (fails immediately if missing) or `engine="statevector"` to force the reference implementation; the engine used is recorded in the job log.
+- Every run records the sampling seed it used in the result's `seed` field; one is generated automatically unless you pass `options={"seed": ...}`. Seeds must be integers from `0` to `2**64-1`; booleans are not accepted. Reproducing a result within the same engine also requires the same circuit (fix `seed_transpiler` when transpiling), shots, and Qiskit/NumPy versions; Aer and `StatevectorSampler` use different PRNGs, so shot-by-shot counts need not match across engines.
 - Sampler returns `counts`, `freq_res`, `prob_his`, and `seed`. Values in `counts` are integer shot frequencies. Keys follow **qubit order** (same as cloud FAS), with qubit 0 at the rightmost position; unmeasured qubits are reported as 0, and the bitstring width equals `circuit.num_qubits`.
 - Direct SDK Estimator derives expectation values from measurement counts and includes sampling error. It accepts `SparsePauliOp`, `Pauli`, or Pauli strings, supports only I/Z, and does not support named observable lists. Every qubit required by an observable must be measured, and observables are interpreted in qubit order (no classical-bit remapping). Permuted quantum-to-classical measurement mappings, partial measurement, and multiple classical registers are supported; repeated measurement of a qubit and overwriting a classical bit from multiple qubits are rejected.
-- `reset`, Sessions, the MPS `simulator_config`, and `amplitude_index` are not supported. No operation may follow a measurement on the same qubit, except a `barrier`. A circuit must contain an actual measurement instruction; declaring a classical register alone is not a measurement.
+- `reset`, dynamic control flow, Sessions, the MPS `simulator_config`, and `amplitude_index` are not supported. No operation may follow a measurement on the same qubit, except a `barrier`. A circuit must contain an actual measurement instruction; declaring a classical register alone is not a measurement.
 - Simulation finishes synchronously before `run()` returns. Results and logs exist only in the memory of that local backend instance and can be read through the returned `RuntimeJob`. They cannot be retrieved through cloud task queries, another backend instance, or a restarted process.
 - An account-initialized service can also call `service.backend("FAS-LOCAL")`. That method returns a local backend, but creating the service itself still requires account configuration. `FAS-LOCAL` does not appear in `service.list_backends()` and is never chosen by `service.least_busy()`.
 

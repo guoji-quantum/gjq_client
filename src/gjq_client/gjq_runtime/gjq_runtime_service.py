@@ -101,36 +101,37 @@ class GJQRuntimeService:
             api_key: str | None = None,
             base_url: str | None = None,
             backend_url: str | None = None,
-            pqc: bool = False,
+            pqc: bool | None = None,
             pq_server_fingerprint: str | None = None,
         ) -> None:
             if channel not in ["gjq_cloud", None]:
                 raise InvalidChannelError(f"Invalid channel: {channel}")
-            if not channel:
-                channel = "gjq_cloud"
-            self._channel = channel
+            self._channel_override = channel
+            self._channel = channel or "gjq_cloud"
             self._api_key = api_key
             self._base_url = base_url
             self._backend_url = backend_url
             self._pqc = pqc
             self._pq_server_fingerprint = pq_server_fingerprint
 
-            self._client_params=self._discover_account_info()
+            self._client_params = self._discover_account_info()
+            self._channel = self._client_params.channel
+            self._pqc = self._client_params.pqc
             self._client = RuntimeClient(self._client_params)
     
     def _discover_account_info(self) -> ClientParameters:
         """
         构造ClientParameters对象, 如果api_key为空, 则从文件中获取账号信息
         """
-        parameters={
-            'channel': self._channel,
-            'api_key': self._api_key,
-            'base_url': self._base_url,
-            'backend_url': self._backend_url,
-            'pqc': self._pqc,
-            'pq_server_fingerprint': self._pq_server_fingerprint,
-        }
         if self._api_key is not None:
+            parameters = {
+                'channel': self._channel,
+                'api_key': self._api_key,
+                'base_url': self._base_url,
+                'backend_url': self._backend_url,
+                'pqc': bool(self._pqc),
+                'pq_server_fingerprint': self._pq_server_fingerprint,
+            }
             client_parameters = ClientParameters(**parameters)
             _write_account_config(parameters)
         else:
@@ -145,6 +146,15 @@ class GJQRuntimeService:
                     parameters = json.load(f)
                 if not isinstance(parameters, dict):
                     raise ConfigurationError("Account configuration must be a JSON object")
+                for key, value in (
+                    ('channel', self._channel_override),
+                    ('base_url', self._base_url),
+                    ('backend_url', self._backend_url),
+                    ('pqc', self._pqc),
+                    ('pq_server_fingerprint', self._pq_server_fingerprint),
+                ):
+                    if value is not None:
+                        parameters[key] = value
                 client_parameters = ClientParameters(**parameters)
             except ConfigurationError:
                 raise
@@ -155,11 +165,15 @@ class GJQRuntimeService:
             # Migrate existing profiles to owner-only permissions on first use.
             _restrict_account_file(_DEFAULT_ACCOUNT_CONFIG_JSON_FILE)
         return client_parameters
-    
+
+    def _available_backends(self) -> list[dict]:
+        """获取可用后端列表（不输出命令行表格）。"""
+        response = self._client.list_backends()
+        return response if isinstance(response, list) else list(response or [])
+
     def list_backends(self) -> list[dict]:
         """获取后端列表并在命令行中以表格显示。"""
-        response = self._client.list_backends()
-        backends = response if isinstance(response, list) else list(response or [])
+        backends = self._available_backends()
         if not backends:
             print("No available backends (当前没有可用后端)")
             return backends
@@ -190,12 +204,13 @@ class GJQRuntimeService:
     def backend_list(self):
         return self.list_backends()
 
-    def _create_backend_obj(self,backend_name):
+    def _create_backend_obj(self, backend_name, *, available_backends: list[dict] | None = None):
         """
         根据后端名称获取创建backend对象
         """
         from ..utils.exceptions import BackendNotFoundError
-        if not any(backend.get("name") == backend_name for backend in self.list_backends()):
+        backends = available_backends if available_backends is not None else self._available_backends()
+        if not any(backend.get("name") == backend_name for backend in backends):
             raise BackendNotFoundError(f"Backend '{backend_name}' not found")
         # Do not convert configuration API failures into ``None``.  Returning
         # ``None`` hides the real fault and causes a later, misleading
@@ -222,12 +237,11 @@ class GJQRuntimeService:
         获取最空闲的后端
         """
         from ..utils.exceptions import BackendNotFoundError
-        backends=self.list_backends()
+        backends = self._available_backends()
         if not backends:
             raise BackendNotFoundError("No quantum backends available (当前没有可用的量子后端) (may all be under maintenance (可能全部处于维护状态))")
-        backends.sort(key=lambda x: x['num_of_pending_tasks'])
-        least_busy_backend_name=backends[0]['name']
-        return self._create_backend_obj(least_busy_backend_name)
+        least_busy_backend_name = min(backends, key=lambda x: x['num_of_pending_tasks'])['name']
+        return self._create_backend_obj(least_busy_backend_name, available_backends=backends)
     
     def list_tasks(self):
         """
@@ -242,7 +256,10 @@ class GJQRuntimeService:
         response=self._client.task_status(task_id)
         error_code=response.get("error_code")
         if error_code != 0:
-            print(f"Failed to get task status (获取任务状态失败), error code (错误代码): {error_code}")
+            logger.warning(
+                "Failed to get task status (获取任务状态失败), error code (错误代码): %s",
+                error_code,
+            )
         else:
             return API_TO_JOB_STATUS.get(response.get("task_state"))
 

@@ -8,9 +8,8 @@
 6. qiskit.circuit.library.standard_gates.get_standard_gate_name_mapping
 7. qiskit.circuit.parameter.Parameter
 8. qiskit.providers.backend.QubitProperties
-9. qiskit_ibm_runtime.models.exceptions.BackendPropertyError
-10. qiskit.transpiler.target.InstructionProperties, Target
-11. qiskit.circuit.library.standard_gates
+9. qiskit.transpiler.target.InstructionProperties, Target
+10. qiskit.circuit.library.standard_gates
 
 """
 

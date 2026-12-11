@@ -17,6 +17,9 @@ from ..utils.exceptions import (
 )
 
 JobStatus = Literal["INITIALIZING", "QUEUED", "RUNNING", "CANCELLED", "DONE", "ERROR"]
+_POLL_INITIAL_INTERVAL = 0.2
+_POLL_BACKOFF_FACTOR = 2.0
+_POLL_MAX_INTERVAL = 2.0
 _RESULT_POLL_INTERVAL = 0.5
 _RESULT_POLL_ATTEMPTS = 5
 
@@ -134,6 +137,57 @@ def _counts_from_result(result: dict) -> dict | None:
     return counts or None
 
 
+def _normalize_probability_counts(
+    counts: dict,
+    shots: int | None,
+    *,
+    num_qubits: int | None = None,
+    backend_label: str = "MPS",
+    keep_counts_without_shots: bool = False,
+) -> tuple[dict | None, dict]:
+    """Validate normalized bitstring probabilities and recover exact shot counts."""
+    if any(
+        not isinstance(state, str) or not state or set(state) - {"0", "1"}
+        for state in counts
+    ):
+        raise RuntimeJobFailureError(f"Invalid binary state in {backend_label} counts")
+    widths = {len(state) for state in counts}
+    if len(widths) != 1 or (num_qubits is not None and widths != {num_qubits}):
+        raise RuntimeJobFailureError(f"{backend_label} measurement bitstring width mismatch")
+    if any(
+        type(value) not in (int, float)
+        or not isfinite(value)
+        or value < 0
+        or value > 1
+        for value in counts.values()
+    ):
+        raise RuntimeJobFailureError(f"Invalid {backend_label} probabilities")
+    total = sum(counts.values())
+    if not isclose(total, 1.0, rel_tol=0, abs_tol=1e-6):
+        raise RuntimeJobFailureError(f"{backend_label} probabilities must sum to one")
+    probabilities = {state: value / total for state, value in counts.items()}
+    if type(shots) is not int or shots <= 0:
+        if keep_counts_without_shots and shots is None:
+            return probabilities, probabilities
+        return None, probabilities
+
+    expected = [probability * shots for probability in probabilities.values()]
+    frequencies = [floor(value) for value in expected]
+    remainder = shots - sum(frequencies)
+    order = sorted(
+        range(len(expected)),
+        key=lambda index: (-(expected[index] - frequencies[index]), index),
+    )
+    for index in order[:remainder]:
+        frequencies[index] += 1
+    normalized_counts = {
+        state: frequency
+        for state, frequency in zip(probabilities, frequencies)
+        if frequency
+    }
+    return normalized_counts, probabilities
+
+
 def _normalize_mps_counts(
     counts: dict,
     shots: int | None,
@@ -155,36 +209,9 @@ def _normalize_mps_counts(
         if total <= 0 or (type(shots) is int and shots > 0 and total != shots):
             raise RuntimeJobFailureError("MPS integer counts total must match positive shots")
         return counts, None
-    if any(
-        type(value) not in (int, float)
-        or not isfinite(value)
-        or value < 0
-        or value > 1
-        for value in counts.values()
-    ):
-        raise RuntimeJobFailureError("Invalid MPS probabilities")
-    total = sum(counts.values())
-    if not isclose(total, 1.0, rel_tol=0, abs_tol=1e-6):
-        raise RuntimeJobFailureError("MPS probabilities must sum to one")
-    probabilities = {state: value / total for state, value in counts.items()}
-    if type(shots) is not int or shots <= 0:
-        return None, probabilities
-
-    expected = [probability * shots for probability in probabilities.values()]
-    frequencies = [floor(value) for value in expected]
-    remainder = shots - sum(frequencies)
-    order = sorted(
-        range(len(expected)),
-        key=lambda index: (-(expected[index] - frequencies[index]), index),
+    return _normalize_probability_counts(
+        counts, shots, num_qubits=num_qubits, backend_label="MPS"
     )
-    for index in order[:remainder]:
-        frequencies[index] += 1
-    normalized_counts = {
-        state: frequency
-        for state, frequency in zip(probabilities, frequencies)
-        if frequency
-    }
-    return normalized_counts, probabilities
 
 
 def _validate_evs(evs: Any) -> bool:
@@ -420,17 +447,29 @@ class RuntimeJob():
         probabilities = None
         if self._backend_name == "MPS" and counts is not None:
             counts, probabilities = _normalize_mps_counts(counts, self._shots, self._num_qubits)
-            if probabilities is not None:
-                self._result["probabilities"] = probabilities
-                self._result.pop("counts", None)
-                if isinstance(result_data, dict):
-                    normalized_data = dict(result_data)
-                    normalized_data["probabilities"] = probabilities
-                    if counts is None:
-                        normalized_data.pop("counts", None)
-                    else:
-                        normalized_data["counts"] = counts
-                    self._result[result_key] = normalized_data
+        elif (
+            self._backend_name in GUOJI_ESTIMATOR_BACKENDS
+            and counts is not None
+            and any(type(value) is float for value in counts.values())
+        ):
+            counts, probabilities = _normalize_probability_counts(
+                counts,
+                self._shots,
+                num_qubits=None,
+                backend_label=self._backend_name,
+                keep_counts_without_shots=True,
+            )
+        if probabilities is not None:
+            self._result["probabilities"] = probabilities
+            self._result.pop("counts", None)
+            if isinstance(result_data, dict):
+                normalized_data = dict(result_data)
+                normalized_data["probabilities"] = probabilities
+                if counts is None:
+                    normalized_data.pop("counts", None)
+                else:
+                    normalized_data["counts"] = counts
+                self._result[result_key] = normalized_data
         if self._backend_name == "MPS" and self._circuit_type == "sampler":
             self._result.pop("evs", None)
             if isinstance(self._result.get(result_key), dict):
@@ -505,18 +544,23 @@ class RuntimeJob():
         timeout: float | None = None,
     ) -> None:
         """从 API 轮询作业状态，直到状态进入最终态."""
-        start_time = time.time()
+        start_time = time.monotonic()
+        interval = _POLL_INITIAL_INTERVAL
         status = self._status["status"]
+        first_poll = True
         while status not in self.JOB_FINAL_STATES:
-            elapsed_time = time.time() - start_time
-            if timeout is not None and elapsed_time >= timeout:
+            remaining = None if timeout is None else timeout - (time.monotonic() - start_time)
+            if remaining is not None and remaining <= 0:
                 self._status["status"] = "ERROR"
                 self._status["error_code"] = 1305
                 raise RuntimeJobTimeoutError(
                     f"Timeout occurred after waiting {timeout} seconds for the job to complete "
                     f"(在等待作业完成 {timeout} 秒后发生超时)"
                 )
-            time.sleep(0.1)
+            if not first_poll:
+                time.sleep(interval if remaining is None else min(interval, remaining))
+                interval = min(interval * _POLL_BACKOFF_FACTOR, _POLL_MAX_INTERVAL)
+            first_poll = False
             response = self._client.task_status(self._job_id)
             status = _map_task_state(response.get("task_state"), status)
             self._status["status"] = status

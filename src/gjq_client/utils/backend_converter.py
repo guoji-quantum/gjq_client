@@ -20,8 +20,9 @@ from qiskit.circuit import Instruction
 from qiskit.circuit.library.standard_gates import get_standard_gate_name_mapping
 from qiskit.circuit.parameter import Parameter
 from qiskit.providers.backend import QubitProperties
-from qiskit_ibm_runtime.models.exceptions import BackendPropertyError
 from qiskit.transpiler.target import InstructionProperties, Target
+
+from .exceptions import BackendPropertyError
 
 if TYPE_CHECKING:
     # 延迟导入以避免运行时循环依赖；仅用于类型注解
@@ -103,7 +104,6 @@ def convert_to_target(  # type: ignore[no-untyped-def]
 
     inst_name_map = {}
 
-    faulty_ops = set()
     faulty_qubits = set()
     unsupported_instructions = []
 
@@ -232,7 +232,6 @@ def convert_to_target(  # type: ignore[no-untyped-def]
                             del prop_name_map[name][qubits]
                         except KeyError:
                             pass
-                        faulty_ops.add((name, qubits))
                         continue
                     if prop_name_map[name] is None:
                         # 该指令被绑定到特定量子比特

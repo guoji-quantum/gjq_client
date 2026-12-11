@@ -5,17 +5,20 @@
 and cloud simulators through Qiskit 2.3, with a local CPU simulator and optional
 PennyLane integration.
 
-## What's New in 0.2.2
+## What's New in 0.2.3
 
-- **Local simulation:** Run up to 20 qubits on your own CPU with `FAS-LOCAL`,
-  without an API key or network access. Sampling seeds are recorded for replay.
+- **FAS-LOCAL acceleration:** Optional `qiskit-aer` extra (`pip install "gjq-client[aer]"`).
+  `LocalSimulator()` uses Aer automatically when installed and falls back to Qiskit's
+  `StatevectorSampler` otherwise; local runs also skip redundant JSON/QASM2
+  serialization and explicitly reject dynamic control flow.
 
-- **Guoji04 Estimator:** Corrected multi-observable encoding and named result
-  reconstruction, including real coefficients and Pauli sums.
+- **Lighter core dependencies:** Removed `qiskit-ibm-runtime` from core dependencies,
+  leaving `requests`, `qiskit==2.3.0`, `python-dateutil`, and `cryptography`.
 
-- **API changes:** Sessions now use `close()` exclusively. Service task queries
-  return complete result dictionaries; use the submitted Job for parsed results.
-  MPS expert bond dimensions are limited to integers from 2 to 1024.
+- **Runtime reliability & result compatibility:** Extended normalized float-probability
+  count recovery to `Guoji04`/`Guoji08`, switched job polling to exponential backoff
+  with monotonic deadlines, allowed explicit overrides when loading cached accounts,
+  and added MPS warnings for heavily entangled circuits.
 
 Try a local Bell-state simulation:
 
@@ -34,23 +37,23 @@ print("Counts:", result["counts"])
 print("Sampling seed:", result["seed"])
 ```
 
-See the [0.2.2 changelog](https://github.com/guoji-quantum/gjq_client/blob/main/docs/Changelog%20v0.2.2.md) for details.
+See the [0.2.3 changelog](https://github.com/guoji-quantum/gjq_client/blob/main/docs/Changelog%20v0.2.3.md) for details.
 
 ## 📦 Installation
 
-Requirements: `Python >= 3.12`, `Qiskit == 2.3.0`, `qiskit-ibm-runtime == 0.45.0`,
-`cryptography >= 48.0.0`
+Requirements: `Python >= 3.12`, `Qiskit == 2.3.0`, `cryptography >= 48.0.0`
 
 This release requires Qiskit 2.3.0. The optional PennyLane integration requires
 `PennyLane >= 0.45.1, < 0.46` and `pennylane-qiskit == 0.45.0`.
+The optional FAS-LOCAL acceleration extra requires `qiskit-aer >= 0.17.0, < 0.18`.
 The installation commands below install the required dependencies automatically.
-
-This repository checkout includes Windows x64 binaries and requires CPython 3.12
-or later. On Linux, macOS, or Windows ARM64, install the matching PyPI release.
 
 ```bash
 # Install via PyPI
 pip install gjq-client
+
+# Optional FAS-LOCAL acceleration
+pip install "gjq-client[aer]"
 
 # Or install from a local source checkout (run in the repository root)
 pip install .
@@ -154,6 +157,12 @@ automatically on context exit.
 as shown above. An initialized cloud service can also return it through
 `service.backend("FAS-LOCAL")`; it is not listed by `service.list_backends()`.
 
+By default `LocalSimulator()` (`engine="auto"`) accelerates simulation with
+`qiskit-aer` when the optional `[aer]` extra is installed, and falls back to
+Qiskit's `StatevectorSampler` otherwise. Pass `engine="aer"` to require Aer
+(fails immediately if missing) or `engine="statevector"` to force the Qiskit
+reference implementation; the engine used is recorded in the job log.
+
 It supports Sampler, transpilation, PennyLane devices, and I/Z Estimator
 observables supplied as Pauli strings, `Pauli`, or `SparsePauliOp`. Named
 observable lists, `reset`, dynamic control flow, Sessions, `simulator_config`, and
@@ -164,7 +173,9 @@ memory and cannot be recovered through a cloud service or a new instance.
 
 Every result records its sampling seed in `result["seed"]`, generated automatically
 when omitted. Replay it through `options={"seed": ...}` with the same circuit,
-shots, and Qiskit/NumPy versions. Fix the transpilation seed as well if transpiling.
+shots, engine, and Qiskit/NumPy versions (Aer and `StatevectorSampler` use
+different PRNGs, so shot-by-shot counts need not match across engines). Fix the
+transpilation seed as well if transpiling.
 
 ## MPS Simulator: Up to 1,000 Qubits
 
@@ -317,6 +328,8 @@ backend, and encrypts the response.
 a mismatch is rejected.
 
 ## Changelog
+
+- [Version 0.2.3](https://github.com/guoji-quantum/gjq_client/blob/main/docs/Changelog%20v0.2.3.md)
 
 - [Version 0.2.2](https://github.com/guoji-quantum/gjq_client/blob/main/docs/Changelog%20v0.2.2.md)
 

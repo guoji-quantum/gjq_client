@@ -19,6 +19,7 @@ from qiskit.quantum_info import SparsePauliOp
 
 from .backend.gjq_backend import GJQBackend
 from .gjq_runtime.estimator import Estimator
+from .gjq_runtime.guoji_estimator import GUOJI_ESTIMATOR_BACKENDS
 from .gjq_runtime.sampler import Sampler
 from .gjq_runtime.session import Session
 from .gjq_runtime.submit_payload import sparsepauliop_to_observables
@@ -470,8 +471,9 @@ class GJQDevice(RemoteDevice):
     def _samples_from_counts(self, counts: Any, shots: int | None = None):
         if not isinstance(counts, dict) or not counts:
             raise RuntimeError("GJQ Sampler result is missing measurement counts")
-        # MPS returns normalized probabilities, including deterministic 1.0 results.
-        probabilities = self._is_mps and any(type(value) is float for value in counts.values())
+        # MPS and Guoji hardware may return normalized probabilities, including deterministic 1.0 results.
+        allow_probabilities = self._is_mps or self.backend.name in GUOJI_ESTIMATOR_BACKENDS
+        probabilities = allow_probabilities and any(type(value) is float for value in counts.values())
         samples = []
         for state, count in counts.items():
             state = str(state).replace(" ", "")
@@ -493,9 +495,9 @@ class GJQDevice(RemoteDevice):
             weights = np.asarray(list(counts.values()), dtype=float)
             total = weights.sum()
             if not np.isclose(total, 1.0, rtol=0, atol=1e-6):
-                raise RuntimeError("GJQ MPS probabilities must sum to one")
+                raise RuntimeError("GJQ probabilities must sum to one")
             if type(shots) is not int or shots <= 0:
-                raise RuntimeError("GJQ MPS probabilities require positive integer shots")
+                raise RuntimeError("GJQ probabilities require positive integer shots")
             # Recover normalized shot counts without adding a second sampling error.
             expected = weights / total * shots
             frequencies = np.floor(expected).astype(int)

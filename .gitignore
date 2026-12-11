@@ -12,15 +12,11 @@ dist/
 *.pyx
 *.pdb
 
-# Released Windows x64 extension modules required by this checkout.
+# Released Windows x64 extension module required by this checkout.
 !/src/gjq_client/client/backend_url_config.pyd
-!/src/gjq_client/client/client_parameters.pyd
-!/src/gjq_client/client/runtime.pyd
 
-# These modules are distributed only as released extension modules.
+# This module is distributed only as a released extension module.
 /src/gjq_client/client/backend_url_config.py
-/src/gjq_client/client/client_parameters.py
-/src/gjq_client/client/runtime.py
 
 # virtualenv
 .venv/

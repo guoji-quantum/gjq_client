@@ -12,7 +12,7 @@ from qiskit.converters import circuit_to_dag
 from qiskit import QuantumCircuit
 from qiskit.circuit import ControlFlowOp
 
-from .exceptions import GJQValidationError as ValueError
+from .exceptions import GJQValidationError
 
 
 _SUPPORTED_INSTRUCTION_NAMES = frozenset(get_standard_gate_name_mapping()) | {
@@ -46,7 +46,7 @@ def _prepare_circuit_operations(
             if operation.definition is None or not operation.definition.data
         })
         if opaque:
-            raise ValueError(
+            raise GJQValidationError(
                 "custom or unknown operations are not supported by the target backend and "
                 f"cannot be decomposed: {opaque}"
             )
@@ -60,7 +60,7 @@ def _prepare_circuit_operations(
         for instruction in prepared.data
         if instruction.operation.name not in allowed
     })
-    raise ValueError(
+    raise GJQValidationError(
         f"custom operation decomposition exceeded 20 levels: {unresolved}"
     )
 
@@ -75,109 +75,6 @@ def is_fractional_gate(gate: Instruction) -> bool:
     """
     exclude_list = (RZGate, PhaseGate, U1Gate, Delay)
     return len(gate.params) > 0 and not isinstance(gate, exclude_list)
-
-def sort_instructions(inst:dict)-> dict:
-    """
-    对指令进行排序
-    """
-    indexs=[]
-    steps=[]
-    res=inst.copy()
-    res["steps"].sort(key=lambda x:x["index"])
-    tmp={}
-    for step in res["steps"]:
-        if step["index"] not in indexs:
-            if len(tmp)>0:
-                steps.append(tmp)
-            indexs.append(step["index"])
-            tmp={
-                "index":step["index"],
-            }
-            del step["index"]
-            tmp["gates"]=[step]
-        else:
-            del step["index"]
-            tmp["gates"].append(step)
-    if len(tmp)>0:
-        steps.append(tmp)
-    inst["steps"]=steps
-    return inst
-
-def convert_to_instructions(circuit: QuantumCircuit) -> dict:
-    """
-    从QuantumCircuit中提取指令并转换为特定的json格式
-    """
-    dag = circuit_to_dag(circuit)
-    res={
-        "quantum-num":0,
-        "steps":[]
-        }
-
-    gates={
-        "id":{
-            "name":"id",
-            "targets":[]
-        },
-        "h":{
-            "name":"h",
-            "targets":[]
-        },
-        "x":{
-            "name":"x",
-            "targets":[]
-        },
-        "sx":{
-            "name":"sx",
-            "root":"1/2",
-            "targets":[]
-        },
-        "y":{
-            "name":"y",
-            "targets":[]
-        },
-        "sy":{
-            "name":"sy",
-            "root":"1/2",
-            "targets":[]
-        },
-        "rz":{
-            "name":"rz",
-            "theta":1.5707963267948966,
-            "targets":[]
-        },
-        "cz":{
-            "name":"cz",
-            "targets":[]
-        },
-        "measure":{
-            "name":"measure",
-            "targets":[],
-            "bit":0,
-            "cBit":0
-        }
-    }
-    quantum_nums=[]
-    for i, layer in enumerate(dag.layers()):
-        for node in layer['graph'].op_nodes():
-            if node.name == "barrier":
-                continue
-            tmp=gates[node.name].copy()
-        
-            tmp["targets"]=[q._index for q in node.qargs]
-            tmp["index"]=i
-            if node.name == "measure":
-                tmp["bit"]=[q._index for q in node.cargs][0]
-                tmp["cBit"]=[q._index for q in node.cargs][0]
-            for q_index in tmp["targets"]:
-                if q_index not in quantum_nums:
-                    quantum_nums.append(q_index)
-            if len(node.op.params)!=0:
-                tmp['theta']=node.op.params[0]
-            res['steps'].append(tmp)
-
-    res["quantum-num"]=max(quantum_nums)+1 if len(quantum_nums)>0 else 0
-    return sort_instructions(res)
-
 
 
 def circuit_to_json_layers(
@@ -212,7 +109,7 @@ def circuit_to_json_layers(
         for node in layer['graph'].op_nodes():
             instr = node.op
             if isinstance(instr, ControlFlowOp):
-                raise ValueError(
+                raise GJQValidationError(
                     f"control-flow operation '{instr.name}' is not supported by GJQ backends"
                 )
             qubit_indices = [circuit.qubits.index(q) for q in node.qargs]

@@ -45,6 +45,7 @@ __all__ = [
     "NetworkError",
     "GJQTimeoutError",
     "BackendError",
+    "BackendPropertyError",
     "BackendNotFoundError",
     "BackendOfflineError",
     "JobError",
@@ -126,6 +127,12 @@ class GJQBackendError(GJQError):
 
 class GJQBackendApiProtocolError(GJQBackendError):
     """当从服务器接收到意外值时引发的错误."""
+
+    pass
+
+
+class BackendPropertyError(GJQBackendError):
+    """后端属性查找或解析失败时引发的错误."""
 
     pass
 

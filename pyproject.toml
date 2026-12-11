@@ -33,7 +33,6 @@ classifiers = [
 dependencies = [
     "requests>=2.28.0",
     "qiskit==2.3.0",
-    "qiskit-ibm-runtime==0.45.0",
     "python-dateutil>=2.8.0",
     "cryptography>=48.0.0",
 ]
@@ -42,6 +41,9 @@ dependencies = [
 pennylane = [
     "pennylane>=0.45.1,<0.46",
     "pennylane-qiskit==0.45.0",
+]
+aer = [
+    "qiskit-aer>=0.17.0,<0.18",
 ]
 
 [project.entry-points."pennylane.plugins"]
@@ -61,6 +63,4 @@ version = { attr = "gjq_client._version.__version__" }
 [tool.setuptools.package-data]
 "gjq_client.client" = [
     "backend_url_config.pyd",
-    "client_parameters.pyd",
-    "runtime.pyd",
 ]
