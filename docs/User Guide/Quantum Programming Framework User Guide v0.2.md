@@ -6,7 +6,7 @@ date: 2026-12-11
 ## 1. Introduction
 
 `gjq-client` is the Python client for the Guoji Quantum Cloud Platform. It provides efficient and convenient tools for building and transpiling quantum circuits, submitting jobs, and retrieving results. Whether you are new to quantum computing or engaged in scientific research and engineering, `gjq-client` enables quick access to cloud quantum resources for designing, validating, and experimenting with quantum algorithms.
-In addition to Qiskit workflows, `gjq-client 0.2.3` provides exclusive-resource execution through Sessions, thousand-qubit MPS simulation, optional PennyLane integration, and post-quantum cryptography (PQC) communication through the PQC Gateway. This guide covers installation and authentication, backend selection, circuit transpilation, Sampler and Estimator, MPS, the local simulator FAS-LOCAL, Sessions, PennyLane, the PQC encrypted channel, and job queries.
+In addition to Qiskit workflows, `gjq-client 0.2.4` provides exclusive-resource execution through Sessions, thousand-qubit MPS simulation, optional PennyLane integration, and post-quantum cryptography (PQC) communication through the PQC Gateway. This guide covers installation and authentication, backend selection, circuit transpilation, Sampler and Estimator, MPS, the local simulator FAS-LOCAL, Sessions, PennyLane, the PQC encrypted channel, and job queries.
 The platform and `gjq-client` provide access to the following computing resources. Cloud backend availability, queue lengths, and supported job modes may change; refer to the real-time output of `service.list_backends()` for cloud resources. The local `FAS-LOCAL` backend is not included in that query:
 
 - Full-amplitude simulators: Jiuxiao `FAS-CPU` (20) and Qilv `FAS-GPU` (32)
@@ -23,7 +23,7 @@ The platform and `gjq-client` provide access to the following computing resource
 
 ### 2.1 Installation
 
-`gjq-client 0.2.3` requires Python 3.12 or later and uses Qiskit 2.3. We recommend creating an isolated virtual environment to avoid conflicts between project dependencies and other packages installed in the system Python environment:
+`gjq-client 0.2.4` requires Python 3.12 or later and uses Qiskit 2.3. We recommend creating an isolated virtual environment to avoid conflicts between project dependencies and other packages installed in the system Python environment:
 
 ```powershell
 python -m venv .venv
@@ -163,13 +163,15 @@ print("Circuit depth before transpilation:", circuit.depth())
 print("Circuit depth after transpilation:", isa_circuit.depth())
 ```
 
-Custom-gate handling rules:
+Custom-gate and protocol gate-set handling rules:
 
 - Native gates declared by the backend are preserved.
 
 - Custom gates with definitions are recursively decomposed before submission, without modifying the original circuit.
 
 - Opaque gates that have no definition and are not native backend operations are rejected before submission.
+
+- Standard gates not directly supported by the cloud protocol (such as `u`, `cu`, `p`, `cp`, `sx`, `cy`, and `crx`) as well as circuits with unbound `Parameter`s raise `GJQValidationError` before submission; bind parameters with `assign_parameters()` and transpile via `generate_preset_pass_manager(backend=...)` or `qiskit.transpile(circuit, backend=...)` first.
 
 ## 5. Submitting jobs
 
@@ -223,7 +225,7 @@ job = Sampler(backend=backend).run(
 result = job.result(timeout=300)
 ```
 
-SAS returns the single amplitude of the specified computational basis state. Do not treat it as a complete distribution for calculating general expectation values.
+SAS returns the single amplitude of the specified computational basis state. Do not treat it as a complete distribution for calculating general expectation values. If the requested `amplitude_index` has zero amplitude or the platform only exposes the amplitude in the console, `job.result()` raises a `RuntimeJobFailureError` explaining the missing count payload.
 
 ### 5.2 Estimator
 
@@ -249,7 +251,7 @@ result = Estimator(backend=backend).run(
 print(result["evs"])
 ```
 
-When you use string-form observables, qubit indices are interpreted as physical qubits of the submitted circuit and no logical-layout mapping is applied. Use `SparsePauliOp` if automatic logical-layout mapping is required.
+When you use string-form observables, qubit indices are interpreted as physical qubits of the submitted circuit and no logical-layout mapping is applied. For transpiled hardware circuits such as `Baihua`, use `SparsePauliOp` so logical layout mapping and classical-bit measurement alignment are applied automatically.
 
 Guoji04/Guoji08 support finite real coefficients, multi-qubit X/Y/Z Pauli words, identity terms, and named Hamiltonian sums. The SDK uses full-width Pauli labels to distinguish target qubits and reconstructs named results using the original coefficients. A multi-term `SparsePauliOp` returns one aggregate expectation under `result["evs"]["observable"]`; an explicit named observable list returns an independent value for each supplied name. Guoji04/Guoji08 require positive integer `shots`; `shots=0` is available only for MPS Estimator.
 

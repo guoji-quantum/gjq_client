@@ -66,7 +66,6 @@ _SIMULATOR_BASIS_GATES = [
     "rz",
     "swap",
     "iswap",
-    "cp",
     "cx",
     "cz",
     "ccx",

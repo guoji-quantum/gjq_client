@@ -131,6 +131,12 @@ def ensure_circuit_has_measure(circuit: QuantumCircuit) -> None:
 def ensure_run_fits_backend(
     circuit: QuantumCircuit, shots: Any, backend: Any
 ) -> None:
+    if circuit.parameters:
+        unbound = sorted(parameter.name for parameter in circuit.parameters)
+        raise GJQValidationError(
+            f"circuit contains unbound parameters {unbound}; "
+            "call assign_parameters() before submission"
+        )
     validate_shots(shots, backend_name=backend.name)
     if backend.name in _MPS_BACKEND_NAMES and circuit.num_qubits < 2:
         raise GJQValidationError("MPS requires at least 2 qubits (MPS 至少需要 2 个比特)")

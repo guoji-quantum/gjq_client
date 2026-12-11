@@ -141,11 +141,6 @@ class InvalidChannelError(GJQBaseError):
 
     pass
 
-class RuntimeJobTimeoutError(GJQBaseError):
-    """任务等待超时."""
-
-    pass
-
 class RuntimeJobFailureError(GJQBaseError):
     """任务失败."""
 
@@ -256,6 +251,12 @@ class GJQTimeoutError(GJQRuntimeError):
     注意: 使用 GJQTimeoutError 而非 TimeoutError，
     避免与 Python 内置 TimeoutError 冲突。
     """
+    pass
+
+
+class RuntimeJobTimeoutError(GJQBaseError, GJQTimeoutError):
+    """任务等待超时."""
+
     pass
 
 

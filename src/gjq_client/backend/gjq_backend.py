@@ -424,9 +424,3 @@ class GJQBackend(Backend):
             pending_jobs=pending_jobs,
             status_msg="Backend is available.",
         )
-
-    def get_translation_stage_plugin(self) -> str:
-        """返回 IBM 后端的默认翻译阶段插件名称。"""
-        if not self.options.use_fractional_gates:
-            return "ibm_dynamic_circuits"
-        return "ibm_dynamic_and_fractional"

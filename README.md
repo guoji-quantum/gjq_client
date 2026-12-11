@@ -5,20 +5,35 @@
 and cloud simulators through Qiskit 2.3, with a local CPU simulator and optional
 PennyLane integration.
 
-## What's New in 0.2.3
+## What's New in 0.2.4 (including 0.2.3)
 
-- **FAS-LOCAL acceleration:** Optional `qiskit-aer` extra (`pip install "gjq-client[aer]"`).
-  `LocalSimulator()` uses Aer automatically when installed and falls back to Qiskit's
-  `StatevectorSampler` otherwise; local runs also skip redundant JSON/QASM2
-  serialization and explicitly reject dynamic control flow.
+- **0.2.4 hotfixes (transpilation, gate serialization & runtime reliability):**
+  Removed the leftover IBM translation-plugin hook so `qiskit.transpile()` and
+  `generate_preset_pass_manager()` work out of the box on all backends (including
+  `Guoji08`, `Baihua`, and `LocalSimulator`) without `qiskit-ibm-runtime`; restored
+  simulator `rx`/`ry`/`rxx`/`ryy`/`rzz` basis gates and removed `cp`; tightened
+  circuit serialization to fail fast with `GJQValidationError` on unsupported
+  standard gates or unbound `Parameter`s (preventing silent parameter truncation
+  and lost control semantics); fixed classical-width `Estimator` evaluation on
+  transpiled hardware such as `Baihua`; surfaced failure log summaries in
+  `RuntimeJobFailureError`; aligned `RuntimeJobTimeoutError` under
+  `GJQTimeoutError`; and clarified `SAS` metadata-only completion errors.
 
-- **Lighter core dependencies:** Removed `qiskit-ibm-runtime` from core dependencies,
-  leaving `requests`, `qiskit==2.3.0`, `python-dateutil`, and `cryptography`.
+- **FAS-LOCAL acceleration (0.2.3):** Optional `qiskit-aer` extra
+  (`pip install "gjq-client[aer]"`). `LocalSimulator()` uses Aer automatically
+  when installed and falls back to Qiskit's `StatevectorSampler` otherwise; local
+  runs also skip redundant JSON/QASM2 serialization and explicitly reject dynamic
+  control flow.
 
-- **Runtime reliability & result compatibility:** Extended normalized float-probability
-  count recovery to `Guoji04`/`Guoji08`, switched job polling to exponential backoff
-  with monotonic deadlines, allowed explicit overrides when loading cached accounts,
-  and added MPS warnings for heavily entangled circuits.
+- **Lighter core dependencies (0.2.3):** Removed `qiskit-ibm-runtime` from core
+  dependencies, leaving `requests`, `qiskit==2.3.0`, `python-dateutil`, and
+  `cryptography`.
+
+- **Runtime reliability & result compatibility (0.2.3):** Extended normalized
+  float-probability count recovery to `Guoji04`/`Guoji08`, switched job polling
+  to exponential backoff with monotonic deadlines, allowed explicit overrides
+  when loading cached accounts, and added MPS warnings for heavily entangled
+  circuits.
 
 Try a local Bell-state simulation:
 
@@ -37,7 +52,7 @@ print("Counts:", result["counts"])
 print("Sampling seed:", result["seed"])
 ```
 
-See the [0.2.3 changelog](https://github.com/guoji-quantum/gjq_client/blob/main/docs/Changelog%20v0.2.3.md) for details.
+See the [0.2.4 changelog](https://github.com/guoji-quantum/gjq_client/blob/main/docs/Changelog%20v0.2.4.md) for details.
 
 ## 📦 Installation
 
@@ -328,6 +343,8 @@ backend, and encrypts the response.
 a mismatch is rejected.
 
 ## Changelog
+
+- [Version 0.2.4](https://github.com/guoji-quantum/gjq_client/blob/main/docs/Changelog%20v0.2.4.md)
 
 - [Version 0.2.3](https://github.com/guoji-quantum/gjq_client/blob/main/docs/Changelog%20v0.2.3.md)
 

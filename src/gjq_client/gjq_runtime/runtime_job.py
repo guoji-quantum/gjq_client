@@ -11,6 +11,7 @@ import time
 
 from ..client.runtime import RuntimeClient
 from .guoji_estimator import GUOJI_ESTIMATOR_BACKENDS
+from .submit_payload import _AMPLITUDE_INDEX_BACKEND_NAMES
 from ..utils.exceptions import (
     RuntimeJobFailureError,
     RuntimeJobTimeoutError,
@@ -26,6 +27,25 @@ _RESULT_POLL_ATTEMPTS = 5
 
 class _ResultNotReady(Exception):
     """Internal signal for a completed job whose result is not visible yet."""
+
+
+def _extract_failure_log_summary(log_text: Any, *, max_chars: int = 300) -> str | None:
+    """Extract a concise readable error summary from cloud job logs."""
+    if not isinstance(log_text, str):
+        return None
+    lines = [line.strip() for line in log_text.splitlines() if line.strip()]
+    if not lines:
+        return None
+    error_markers = ("Error:", "Exception:", "FAILED", "失败", "错误")
+    for idx in range(len(lines) - 1, -1, -1):
+        if any(marker in lines[idx] for marker in error_markers):
+            summary = lines[idx]
+            break
+    else:
+        summary = " | ".join(lines[-2:])
+    if len(summary) > max_chars:
+        summary = summary[: max_chars - 3] + "..."
+    return summary
 
 
 def _result_payload_is_pending(result: dict) -> bool:
@@ -57,7 +77,11 @@ API_TO_JOB_STATUS: dict[str, JobStatus] = {
 }
 
 
-def _get_expectation_value(counts, pauli_op):
+def _get_expectation_value(
+    counts,
+    pauli_op,
+    measurement_qubits: tuple[int | None, ...] | None = None,
+):
     if not isinstance(counts, dict) or not counts:
         raise RuntimeJobFailureError(
             "Cannot compute expectation value without measurement counts "
@@ -72,6 +96,12 @@ def _get_expectation_value(counts, pauli_op):
     if not isfinite(total_shots) or total_shots <= 0:
         raise RuntimeJobFailureError("Cannot compute expectation value from zero or invalid total counts")
 
+    qubit_to_clbit = (
+        {qubit: clbit for clbit, qubit in enumerate(measurement_qubits) if qubit is not None}
+        if measurement_qubits is not None
+        else None
+    )
+
     for pauli, coeff in zip(pauli_op.paulis, pauli_op.coeffs):
         pauli_label = pauli.to_label()[::-1]
         unsupported = sorted(set(pauli_label) - {"I", "Z"})
@@ -80,20 +110,32 @@ def _get_expectation_value(counts, pauli_op):
                 "Cannot compute X/Y expectation values from Z-basis measurement counts; "
                 f"apply an explicit basis rotation before measurement (unsupported: {unsupported})"
             )
+        active_qubits = [i for i, p in enumerate(pauli_label) if p != "I"]
         exp_val = 0
 
         for b, c in counts.items():
             bitstring = b[::-1]
-            if len(bitstring) < len(pauli_label):
+            if len(bitstring) >= len(pauli_label):
+                indices = active_qubits
+            elif (
+                measurement_qubits is not None
+                and len(bitstring) == len(measurement_qubits)
+                and qubit_to_clbit is not None
+            ):
+                missing = [q for q in active_qubits if q not in qubit_to_clbit]
+                if missing:
+                    raise RuntimeJobFailureError(
+                        f"Measurement bitstring width {len(bitstring)} does not cover "
+                        f"observable qubits {missing} (测量比特串未覆盖观测量比特)"
+                    )
+                indices = [qubit_to_clbit[q] for q in active_qubits]
+            else:
                 raise RuntimeJobFailureError(
                     f"Measurement bitstring width {len(bitstring)} is smaller than "
                     f"observable width {len(pauli_label)} "
                     f"(测量比特串宽度小于观测量宽度)"
                 )
-            parity = sum(
-                int(bitstring[i])
-                for i, p in enumerate(pauli_label) if p != "I"
-            ) % 2
+            parity = sum(int(bitstring[i]) for i in indices) % 2
 
             exp_val += ((-1) ** parity) * c
         exp_val /= total_shots
@@ -322,6 +364,7 @@ class RuntimeJob():
         shots: int | None = None,
         circuit_type: Literal["sampler", "estimator"] | None = None,
         num_qubits: int | None = None,
+        measurement_qubits: tuple[int | None, ...] | None = None,
     ) -> None:
         self._status = {
             "status": "INITIALIZING",
@@ -334,6 +377,7 @@ class RuntimeJob():
         self._shots = shots
         self._circuit_type = circuit_type
         self._num_qubits = num_qubits
+        self._measurement_qubits = measurement_qubits
         self._result = None
 
     def _validate_observable_coverage(self, evs: Any) -> None:
@@ -376,8 +420,14 @@ class RuntimeJob():
                 raise RuntimeJobTimeoutError(
                     "Job wait exceeded maximum waiting time (任务等待超过最大等待时间)"
                 )
+            summary = None
+            try:
+                summary = _extract_failure_log_summary(self.job_log())
+            except Exception:
+                summary = None
+            detail = f" — {summary}" if summary else ""
             raise RuntimeJobFailureError(
-                f"Job failed (任务失败), error code (错误代码): {self._status.get('error_code')}"
+                f"Job failed (任务失败), error code (错误代码): {self._status.get('error_code')}{detail}"
             )
         if status == "CANCELLED":
             raise RuntimeJobFailureError("Job was cancelled (任务已取消)")
@@ -387,6 +437,14 @@ class RuntimeJob():
                 return self._read_result()
             except _ResultNotReady:
                 if attempt == _RESULT_POLL_ATTEMPTS - 1:
+                    if self._backend_name in _AMPLITUDE_INDEX_BACKEND_NAMES:
+                        raise RuntimeJobFailureError(
+                            f"{self._backend_name} job completed without measurement counts in "
+                            "the result payload (the requested amplitude_index may have zero "
+                            "probability or the platform only exposes the amplitude in the console) "
+                            f"({self._backend_name} 任务已完成，但结果接口未返回计数数据：所选 "
+                            "amplitude_index 可能振幅为零，或平台仅在控制台展示单振幅结果)"
+                        ) from None
                     raise RuntimeJobFailureError(
                         "Job completed, but its result is still not available after retries "
                         "(任务已完成，但结果在重试后仍未就绪)"
@@ -511,7 +569,9 @@ class RuntimeJob():
         elif self._observable is not None and counts is not None:
             if self._backend_name == "MPS" or isinstance(self._observable, list):
                 raise RuntimeJobFailureError("Task result missing named observable values")
-            self._result["evs"] = _get_expectation_value(counts, self._observable)
+            self._result["evs"] = _get_expectation_value(
+                counts, self._observable, measurement_qubits=self._measurement_qubits
+            )
         elif self._observable is not None:
             raise RuntimeJobFailureError(
                 "Task result missing observable values (任务结果缺少观测量结果)"

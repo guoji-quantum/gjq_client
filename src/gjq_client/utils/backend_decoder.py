@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 def configuration_from_server_data(
     raw_config: dict,
-    use_fractional_gates: bool | None = False,
+    use_fractional_gates: bool | None = None,
 ) -> QasmBackendConfiguration | None:
     """根据服务器返回的原始数据创建一个QasmBackendConfiguration对象。
 
@@ -43,14 +43,11 @@ def configuration_from_server_data(
         _backfill_coupling_map(raw_config)
         if raw_config.get("online_date"):
             raw_config["online_date"] = dateutil.parser.isoparse(raw_config["online_date"])
-        # Baihua's configuration is authoritative: expose the gate set exactly as
-        # returned by the service instead of applying the generic fractional-gate filter.
-        effective_use_fractional_gates = (
-            None if raw_config.get("backend_name") == "Baihua" else use_fractional_gates
-        )
+        # Preserve authoritative backend/simulator gate sets unless the caller
+        # explicitly requests IBM-style fractional-gate filtering.
         filter_raw_configuration(
             raw_config,
-            use_fractional_gates=effective_use_fractional_gates,
+            use_fractional_gates=use_fractional_gates,
         )
         # 延迟导入以避免与 src.backend 中的模块产生循环导入
         from ..backend import QasmBackendConfiguration
@@ -77,7 +74,11 @@ def _normalize_simulator_configuration(raw_config: dict) -> None:
         raw_config["gates"] = [
             {
                 "name": gate_name,
-                "parameters": ["theta"] if gate_name in {"rx", "ry", "rz"} else [],
+                "parameters": (
+                    ["theta"]
+                    if gate_name in {"rx", "ry", "rz", "rxx", "ryy", "rzz"}
+                    else []
+                ),
                 "qasm_def": None,
             }
             for gate_name in basis_gates

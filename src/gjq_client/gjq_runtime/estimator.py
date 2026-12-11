@@ -42,6 +42,18 @@ def _uses_client_side_expectation_values(backend: GJQBackend) -> bool:
     return backend.name in {"FAS-CPU", "FAS-GPU", "SAS-CPU", "SAS-GPU"}
 
 
+def _measurement_qubits(circuit: QuantumCircuit) -> tuple[int | None, ...] | None:
+    """Return physical qubit index per classical bit for hardware classical-width counts."""
+    if circuit.num_clbits == 0:
+        return None
+    slots: list[int | None] = [None] * circuit.num_clbits
+    for instruction in circuit.data:
+        if getattr(instruction.operation, "name", None) == "measure":
+            clbit = circuit.find_bit(instruction.clbits[0]).index
+            slots[clbit] = circuit.find_bit(instruction.qubits[0]).index
+    return tuple(slots)
+
+
 def _apply_transpiled_layout(
     circuit: QuantumCircuit,
     observable: SparsePauliOp,
@@ -215,5 +227,9 @@ class Estimator():
             num_qubits=(
                 tasks["quantum-num"] if self._backend.name in GUOJI_ESTIMATOR_BACKENDS
                 else circuit.num_qubits
+            ),
+            measurement_qubits=(
+                None if self._backend.name == "MPS" or self._backend.name in GUOJI_ESTIMATOR_BACKENDS
+                else _measurement_qubits(circuit)
             ),
         )
